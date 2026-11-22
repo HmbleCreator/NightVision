@@ -7,6 +7,8 @@
 //! 4. Thermal Limitations -> High-resolution optical transmission through glass with fine text/details.
 //! 5. Digital Sensor Noise -> Physics-based CMOS modeling, motion-compensated temporal SNR accumulation,
 //!    edge-preserving guided denoising, Retinex reflectance recovery, and CLAHE.
+//! 6. Extreme Overexposure & Glare Flare -> Optical veiling glare floor inversion, anchored 55/45 power shoulder
+//!    LUT, and closed-loop Hardware Auto-Exposure Control (AEC) telemetry.
 
 pub mod enhancement;
 pub mod fusion;
