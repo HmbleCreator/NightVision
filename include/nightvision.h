@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Senthil-Commercial
+// Commercial licensing & OEM integration: contact@thesenthil.com
+
 /**
  * @file nightvision.h
  * @brief Next-Generation Digital Computational Night Vision Embedded C-API.

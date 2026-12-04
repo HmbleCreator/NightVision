@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Senthil-Commercial
+// Commercial licensing & OEM integration: contact@thesenthil.com
+
 /**
  * @file nightvision_tables.h
  * @brief Precomputed Hardware Look-Up Tables (LUTs) for Embedded NightVision ISP.

@@ -804,6 +804,8 @@ fn export_c_tables(output_path: &std::path::Path) -> Result<(), Box<dyn std::err
     }
 
     let mut content = String::new();
+    content.push_str("// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Senthil-Commercial\n");
+    content.push_str("// Commercial licensing & OEM integration: contact@thesenthil.com\n\n");
     content.push_str("/**\n");
     content.push_str(" * @file nightvision_tables.h\n");
     content.push_str(" * @brief Precomputed Hardware Look-Up Tables (LUTs) for Embedded NightVision ISP.\n");

@@ -4,7 +4,7 @@ A physics-grounded, zero-allocation computational Image Signal Processor (ISP) a
 
 [![Rust](https://img.shields.io/badge/rust-1.80%2B-orange.svg)](https://www.rust-lang.org)
 [![C99/C++17](https://img.shields.io/badge/C%2FC%2B%2B-C99%20%7C%20C%2B%2B17-blue.svg)](include/nightvision.h)
-[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-AGPL--3.0%20%2F%20Commercial-blue.svg)](LICENSE)
 [![Benchmarks](https://img.shields.io/badge/docs-Architecture%20%26%20Benchmarks-purple.svg)](docs/ARCHITECTURE_AND_BENCHMARKS.md)
 
 ---
@@ -210,5 +210,16 @@ Following empirical benchmarking across physical, spatial, and generative highli
 
 #### Key Takeaway on 0.0-Bit Information Recovery
 When a photodiode is triple-clipped at $255\text{ ADU}$ in linear capture ($0.0\text{ bits}$ of residual gradient information), the true physical solution in real-time camera systems is **closed-loop Hardware AEC** (backing down sensor integration time or analog gain within 3–4 frames) rather than generative hallucination. Stage 1 restores all unclipped and glare-veiled scene energy with $100\%$ mathematical monotonicity and zero artifacts, while AEC eliminates subsequent blowout at the sensor hardware interface.
+
+---
+
+## License
+
+NightVision is dual-licensed:
+
+- **Non-Commercial / Open-Source Use:** Licensed under the **GNU AGPLv3** (see [LICENSE](LICENSE)). Free for personal, academic, research, and open-source evaluation.
+- **Commercial & OEM Use:** Integrating `nightvision-core`, `nightvision-mcu`, or the C99/C++17 firmware headers into proprietary products, commercial UAVs, or closed-source systems requires a commercial license.
+
+For commercial licensing, OEM HAL integration, or custom sensor tuning, contact **contact@thesenthil.com**.
 
 
