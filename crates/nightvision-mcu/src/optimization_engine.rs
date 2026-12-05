@@ -3,7 +3,7 @@
 //! Generates optimal LUT tables, Taylor series polynomial approximants, and
 //! deterministic noise profile constants for target sensor hardware.
 
-use crate::lut::{AutoGatingLut, DeterministicNoiseLut, PhosphorLut};
+use crate::lut::{f32_powf, f32_round, AutoGatingLut, DeterministicNoiseLut, PhosphorLut};
 
 /// Sensor calibration profile used to generate optimal fixed-point parameters.
 #[derive(Debug, Clone, Copy)]
@@ -60,9 +60,9 @@ impl OptimizationEngine {
         let inv_gamma = 1.0 / gamma;
         for i in 0..256 {
             let norm = (i as f32) / 255.0;
-            let theory = (norm * exposure_gain).powf(inv_gamma);
+            let theory = f32_powf(norm * exposure_gain, inv_gamma);
             let theory_comp = theory / (1.0 + theory * 0.4);
-            let theory_u8 = (theory_comp * 255.0).round().clamp(0.0, 255.0) as u8;
+            let theory_u8 = f32_round(theory_comp * 255.0).clamp(0.0, 255.0) as u8;
 
             let lut_val = autogating_lut.lookup(i as u8);
             let diff = (theory_u8 as i16 - lut_val as i16).abs() as u8;

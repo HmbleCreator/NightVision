@@ -5,6 +5,42 @@
 
 use crate::fixed_math::clamp_to_u8;
 
+#[inline(always)]
+pub(crate) fn f32_powf(x: f32, exp: f32) -> f32 {
+    #[cfg(feature = "std")]
+    {
+        x.powf(exp)
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        libm::powf(x, exp)
+    }
+}
+
+#[inline(always)]
+pub(crate) fn f32_sqrt(x: f32) -> f32 {
+    #[cfg(feature = "std")]
+    {
+        x.sqrt()
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        libm::sqrtf(x)
+    }
+}
+
+#[inline(always)]
+pub(crate) fn f32_round(x: f32) -> f32 {
+    #[cfg(feature = "std")]
+    {
+        x.round()
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        libm::roundf(x)
+    }
+}
+
 /// Unified 8-bit Tone Mapping & Auto-Gating Look-Up Table (256 bytes).
 /// Pre-computes: Exposure Gain -> Gamma Lift -> Reinhard Auto-Gating Compression.
 #[derive(Debug, Clone, Copy)]
@@ -13,6 +49,10 @@ pub struct AutoGatingLut {
 }
 
 impl AutoGatingLut {
+    /// Wraps a static precomputed 256-byte `.rodata` Flash lookup table without runtime math.
+    pub const fn from_table(table: [u8; 256]) -> Self {
+        Self { table }
+    }
     /// Generates LUT based on sensor gain, gamma curve, and flare auto-gating threshold.
     pub fn new(gain: f32, gamma: f32, auto_gating_threshold: f32) -> Self {
         Self::new_bidirectional(gain, gamma, auto_gating_threshold, 16.0, 128.0, 0.0)
@@ -68,14 +108,14 @@ impl AutoGatingLut {
                 };
 
                 let boosted = norm * gain * knee_multiplier;
-                let gamma_lift = boosted.powf(gamma_exp);
+                let gamma_lift = f32_powf(boosted, gamma_exp);
                 let compressed = if norm > auto_gating_threshold {
                     let flare_damping = 1.0 / (1.0 + (norm - auto_gating_threshold) * 6.0);
                     (gamma_lift * flare_damping) / (1.0 + gamma_lift * 0.4)
                 } else {
                     gamma_lift / (1.0 + gamma_lift * 0.4)
                 };
-                table[i] = (compressed * 255.0).round().clamp(0.0, 255.0) as u8;
+                table[i] = f32_round(compressed * 255.0).clamp(0.0, 255.0) as u8;
             }
         } else if is_high_exposure {
             // Adaptive Anchored Power curve f(t) = t^gamma without ceiling cap (f(0) = 0, f(255) = 255)
@@ -84,8 +124,8 @@ impl AutoGatingLut {
 
             for i in 0..256 {
                 let x = (i as f32) / 255.0;
-                let y = x.powf(gamma);
-                table[i] = (y * 255.0).round().clamp(0.0, 255.0) as u8;
+                let y = f32_powf(x, gamma);
+                table[i] = f32_round(y * 255.0).clamp(0.0, 255.0) as u8;
             }
         } else {
             let gamma_exp = if gamma > 0.0 && gamma < 1.0 {
@@ -96,14 +136,14 @@ impl AutoGatingLut {
             for i in 0..256 {
                 let norm = (i as f32) / 255.0;
                 let boosted = norm * gain;
-                let gamma_lift = boosted.powf(gamma_exp);
+                let gamma_lift = f32_powf(boosted, gamma_exp);
                 let compressed = if norm > auto_gating_threshold {
                     let flare_damping = 1.0 / (1.0 + (norm - auto_gating_threshold) * 6.0);
                     (gamma_lift * flare_damping) / (1.0 + gamma_lift * 0.4)
                 } else {
                     gamma_lift / (1.0 + gamma_lift * 0.4)
                 };
-                table[i] = (compressed * 255.0).round().clamp(0.0, 255.0) as u8;
+                table[i] = f32_round(compressed * 255.0).clamp(0.0, 255.0) as u8;
             }
         }
 
@@ -126,6 +166,11 @@ pub struct PhosphorLut {
 }
 
 impl PhosphorLut {
+    /// Wraps static precomputed Flash phosphor LUT tables without runtime computation.
+    pub const fn from_tables(lut_r: [u8; 256], lut_g: [u8; 256], lut_b: [u8; 256]) -> Self {
+        Self { lut_r, lut_g, lut_b }
+    }
+
     /// Authentic P43 Military Green Phosphor (545 nm emission peak) with highlight desaturation to pastel mint white.
     pub fn p43_green() -> Self {
         let mut lut_r = [0u8; 256];
@@ -134,21 +179,22 @@ impl PhosphorLut {
 
         for i in 0..256 {
             let y = (i as f32) / 255.0;
-            let val = (y.powf(0.88) * 255.0).clamp(0.0, 255.0);
+            let val = (f32_powf(y, 0.88) * 255.0).clamp(0.0, 255.0);
 
             let r_base = val * 0.22;
             let g_base = val * 1.00;
             let b_base = val * 0.30;
 
             // Soft highlight desaturation for overexposed regions, converging cleanly to pastel mint white
-            let bloom = y.powf(4.0);
+            let y2 = y * y;
+            let bloom = y2 * y2;
             let r = r_base * (1.0 - bloom) + 210.0 * bloom;
             let g = g_base * (1.0 - bloom) + 255.0 * bloom;
             let b = b_base * (1.0 - bloom) + 220.0 * bloom;
 
-            lut_r[i] = r.round().clamp(0.0, 255.0) as u8;
-            lut_g[i] = g.round().clamp(0.0, 255.0) as u8;
-            lut_b[i] = b.round().clamp(0.0, 255.0) as u8;
+            lut_r[i] = f32_round(r).clamp(0.0, 255.0) as u8;
+            lut_g[i] = f32_round(g).clamp(0.0, 255.0) as u8;
+            lut_b[i] = f32_round(b).clamp(0.0, 255.0) as u8;
         }
 
         Self { lut_r, lut_g, lut_b }
@@ -164,14 +210,15 @@ impl PhosphorLut {
             let y = (i as f32) / 255.0;
             let val = y * 255.0;
 
-            let highlight_desat = y.powf(4.0);
+            let y2 = y * y;
+            let highlight_desat = y2 * y2;
             let r_scale = 0.96 * (1.0 - highlight_desat) + 1.0 * highlight_desat;
             let g_scale = 0.98 * (1.0 - highlight_desat) + 1.0 * highlight_desat;
             let b_scale = 1.02 * (1.0 - highlight_desat) + 1.0 * highlight_desat;
 
-            lut_r[i] = (val * r_scale).round().clamp(0.0, 255.0) as u8;
-            lut_g[i] = (val * g_scale).round().clamp(0.0, 255.0) as u8;
-            lut_b[i] = (val * b_scale).round().clamp(0.0, 255.0) as u8;
+            lut_r[i] = f32_round(val * r_scale).clamp(0.0, 255.0) as u8;
+            lut_g[i] = f32_round(val * g_scale).clamp(0.0, 255.0) as u8;
+            lut_b[i] = f32_round(val * b_scale).clamp(0.0, 255.0) as u8;
         }
 
         Self { lut_r, lut_g, lut_b }
@@ -192,14 +239,15 @@ impl PhosphorLut {
             let b_base = val * 0.15;
 
             // Highlight desaturation converging cleanly to warm white
-            let bloom = y.powf(4.0);
+            let y2 = y * y;
+            let bloom = y2 * y2;
             let r = r_base * (1.0 - bloom) + 255.0 * bloom;
             let g = g_base * (1.0 - bloom) + 245.0 * bloom;
             let b = b_base * (1.0 - bloom) + 220.0 * bloom;
 
-            lut_r[i] = r.round().clamp(0.0, 255.0) as u8;
-            lut_g[i] = g.round().clamp(0.0, 255.0) as u8;
-            lut_b[i] = b.round().clamp(0.0, 255.0) as u8;
+            lut_r[i] = f32_round(r).clamp(0.0, 255.0) as u8;
+            lut_g[i] = f32_round(g).clamp(0.0, 255.0) as u8;
+            lut_b[i] = f32_round(b).clamp(0.0, 255.0) as u8;
         }
 
         Self { lut_r, lut_g, lut_b }
@@ -222,6 +270,11 @@ pub struct DeterministicNoiseLut {
 }
 
 impl DeterministicNoiseLut {
+    /// Wraps a static precomputed 256-byte `.rodata` Flash noise threshold table.
+    pub const fn from_table(threshold_table: [u8; 256]) -> Self {
+        Self { threshold_table }
+    }
+
     pub fn new(conversion_gain: f32, read_noise_electrons: f32, k_factor: f32) -> Self {
         let mut threshold_table = [0u8; 256];
         let read_noise_sq = read_noise_electrons * read_noise_electrons;
@@ -230,8 +283,8 @@ impl DeterministicNoiseLut {
             let luma = i as f32;
             // Poisson shot noise variance (proportional to signal) + Gaussian read noise variance
             let noise_variance = conversion_gain * luma + read_noise_sq;
-            let noise_std = noise_variance.sqrt();
-            let threshold = (k_factor * noise_std).round() as i32;
+            let noise_std = f32_sqrt(noise_variance);
+            let threshold = f32_round(k_factor * noise_std) as i32;
             threshold_table[i] = clamp_to_u8(threshold.max(2));
         }
 

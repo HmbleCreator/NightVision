@@ -7,6 +7,8 @@
 //! - Deterministic Physics Noise Profiling: Evaluates Poisson-Gaussian noise envelopes without runtime variance calculation.
 //! - Bit-Exact Desktop Parity: Verified 0.059 ADU Mean Absolute Error across extreme low-light and photodiode saturation regimes.
 
+#![cfg_attr(not(feature = "std"), no_std)]
+
 pub mod deterministic_filter;
 pub mod dma;
 pub mod ffi;
@@ -23,7 +25,14 @@ pub use fixed_math::{
 };
 pub use line_buffer::LineBuffer3;
 pub use lut::{AutoGatingLut, DeterministicNoiseLut, PhosphorLut};
-pub use mcu_pipeline::{McuDynamicProcessor, McuEngineConfig, McuNightVisionEngine};
+#[cfg(not(feature = "std"))]
+pub use mcu_pipeline::DisplayMode;
+pub use mcu_pipeline::{
+    probe_aec_from_rgb_bytes, process_mcu_filtered_row, render_mcu_rgb_pixel, McuEngineConfig,
+    McuSceneToneParams, McuStreamingRowProcessor,
+};
+#[cfg(feature = "std")]
+pub use mcu_pipeline::{McuDynamicProcessor, McuNightVisionEngine};
 pub use optimization_engine::{McuOptimizationPackage, OptimizationEngine, SensorHardwareProfile};
 
 #[cfg(test)]
@@ -211,6 +220,27 @@ mod tests {
         let p_hl = out_skin.get_pixel(40, 32);
         assert!(p_hl[0] >= 250);
         assert!((p_hl[0] as i32 - p_hl[2] as i32).abs() <= 1);
+    }
+
+    #[test]
+    fn test_mcu_nostd_streaming_row_processor_parity() {
+        use nightvision_core::DisplayMode;
+
+        let scene = generate_synthetic_test_scene(160, 120);
+        for &mode in &[
+            DisplayMode::FullColor,
+            DisplayMode::TacticalWhitePhosphor,
+            DisplayMode::TacticalGreenPhosphor,
+        ] {
+            let mut full_engine = McuNightVisionEngine::<160, 120>::new(McuEngineConfig::default().with_mode(mode));
+            let expected = full_engine.process_frame_streaming(&scene);
+
+            let mut row_proc = McuStreamingRowProcessor::<256>::new(McuEngineConfig::default().with_mode(mode), 160);
+            let mut out_bytes = vec![0u8; 160 * 120 * 3];
+            row_proc.process_rgb_buffer(scene.as_raw(), &mut out_bytes, 160, 120, None, 0);
+
+            assert_eq!(out_bytes.as_slice(), expected.as_raw().as_slice(), "Row processor parity mismatch for mode {:?}", mode);
+        }
     }
 }
 

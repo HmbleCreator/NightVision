@@ -4,15 +4,18 @@
 //! (ESP-IDF, STM32CubeHAL, Zephyr RTOS, FreeRTOS) to invoke the zero-copy
 //! NightVision MCU engine directly.
 
-use std::os::raw::c_char;
-use std::slice;
+use core::ffi::c_char;
+use core::slice;
 
 use crate::deterministic_filter::filter_line_deterministic_slice;
 use crate::lut::{AutoGatingLut, DeterministicNoiseLut};
+#[cfg(feature = "std")]
 use crate::mcu_pipeline::{McuDynamicProcessor, McuEngineConfig};
+#[cfg(feature = "std")]
 use nightvision_core::{DisplayMode, FrameProcessor};
 
 /// Maps C enum value to internal DisplayMode.
+#[cfg(feature = "std")]
 fn parse_c_display_mode(mode: u8) -> DisplayMode {
     match mode {
         0 => DisplayMode::FullColor,
@@ -26,6 +29,7 @@ fn parse_c_display_mode(mode: u8) -> DisplayMode {
 
 /// Allocates and initializes an MCU NightVision pipeline instance.
 /// Must be freed using `nightvision_destroy`.
+#[cfg(feature = "std")]
 #[no_mangle]
 pub unsafe extern "C" fn nightvision_create(
     _width: u32,
@@ -39,6 +43,7 @@ pub unsafe extern "C" fn nightvision_create(
 }
 
 /// Deallocates an MCU NightVision pipeline instance.
+#[cfg(feature = "std")]
 #[no_mangle]
 pub unsafe extern "C" fn nightvision_destroy(handle: *mut McuDynamicProcessor) {
     if !handle.is_null() {
@@ -47,6 +52,7 @@ pub unsafe extern "C" fn nightvision_destroy(handle: *mut McuDynamicProcessor) {
 }
 
 /// Sets the tactical display mode (0 = FullColor, 1 = WhitePhosphor, 2 = GreenPhosphor, 3 = Recon, 4 = Thermal).
+#[cfg(feature = "std")]
 #[no_mangle]
 pub unsafe extern "C" fn nightvision_set_display_mode(
     handle: *mut McuDynamicProcessor,
@@ -58,6 +64,7 @@ pub unsafe extern "C" fn nightvision_set_display_mode(
 }
 
 /// Resets internal temporal accumulator and motion history.
+#[cfg(feature = "std")]
 #[no_mangle]
 pub unsafe extern "C" fn nightvision_reset(handle: *mut McuDynamicProcessor) {
     if let Some(proc) = handle.as_mut() {
@@ -67,6 +74,7 @@ pub unsafe extern "C" fn nightvision_reset(handle: *mut McuDynamicProcessor) {
 
 /// Processes a full RGB8 frame in-place or from input buffer to output buffer.
 /// `in_rgb` and `out_rgb` must point to buffers of size `width * height * 3`.
+#[cfg(feature = "std")]
 #[no_mangle]
 pub unsafe extern "C" fn nightvision_process_frame(
     handle: *mut McuDynamicProcessor,
@@ -154,6 +162,7 @@ pub struct nightvision_exposure_report_t {
 }
 
 /// Retrieves the latest auto-exposure control (AEC) and scene metering report.
+#[cfg(feature = "std")]
 #[no_mangle]
 pub unsafe extern "C" fn nightvision_get_exposure_report(
     handle: *mut McuDynamicProcessor,

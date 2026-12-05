@@ -6,6 +6,10 @@
 use crate::fixed_math::abs_diff_u8;
 use crate::lut::DeterministicNoiseLut;
 
+/// Compile-time Q16 reciprocal table for exact integer division by neighbor count `1..=9`.
+/// Guarantees `((sum as u32 * RECIP_Q16[c]) >> 16) == (sum / c)` bit-for-bit with zero CPU division.
+const RECIP_Q16: [u32; 10] = [0, 65536, 32768, 21846, 16384, 13108, 10923, 9363, 8192, 7282];
+
 /// Filters a row using 3x3 local neighborhood and deterministic noise thresholding.
 ///
 /// Preserves sharp edges (text, silhouettes) while aggressively smoothing flat sensor static.
@@ -21,41 +25,47 @@ pub fn filter_line_deterministic_slice(
         return;
     }
 
-    // Handle first pixel (x = 0)
-    out[0] = mid[0];
+    let top = &top[..width];
+    let mid = &mid[..width];
+    let bot = &bot[..width];
+    let out = &mut out[..width];
 
-    // Main 3x3 sliding kernel
-    for x in 1..(width - 1) {
-        let center = mid[x];
+    out[0] = mid[0];
+    out[width - 1] = mid[width - 1];
+
+    // Window iteration eliminates per-pixel array bounds checks in release builds on MCUs.
+    for (((t_win, m_win), b_win), out_px) in top
+        .windows(3)
+        .zip(mid.windows(3))
+        .zip(bot.windows(3))
+        .zip(out[1..width - 1].iter_mut())
+    {
+        let center = m_win[1];
         let threshold = noise_lut.noise_threshold(center);
 
         let mut sum = center as u16;
-        let mut count = 1u16;
+        let mut count = 1usize;
 
-        // 8-connected neighbors
-        let neighbors = [
-            top[x - 1], top[x], top[x + 1],
-            mid[x - 1],         mid[x + 1],
-            bot[x - 1], bot[x], bot[x + 1],
-        ];
+        let t0 = t_win[0];
+        let t1 = t_win[1];
+        let t2 = t_win[2];
+        let m0 = m_win[0];
+        let m2 = m_win[2];
+        let b0 = b_win[0];
+        let b1 = b_win[1];
+        let b2 = b_win[2];
 
-        for &n in &neighbors {
-            let diff = abs_diff_u8(n, center);
-            // If delta is below the physical photon noise threshold, it is random sensor static:
-            // include it in the smoothing average.
-            // If delta exceeds threshold, it is a real optical edge: do not smooth across!
-            if diff < threshold {
-                sum += n as u16;
-                count += 1;
-            }
-        }
+        if abs_diff_u8(t0, center) < threshold { sum += t0 as u16; count += 1; }
+        if abs_diff_u8(t1, center) < threshold { sum += t1 as u16; count += 1; }
+        if abs_diff_u8(t2, center) < threshold { sum += t2 as u16; count += 1; }
+        if abs_diff_u8(m0, center) < threshold { sum += m0 as u16; count += 1; }
+        if abs_diff_u8(m2, center) < threshold { sum += m2 as u16; count += 1; }
+        if abs_diff_u8(b0, center) < threshold { sum += b0 as u16; count += 1; }
+        if abs_diff_u8(b1, center) < threshold { sum += b1 as u16; count += 1; }
+        if abs_diff_u8(b2, center) < threshold { sum += b2 as u16; count += 1; }
 
-        // Fast integer division / normalization
-        out[x] = (sum / count) as u8;
+        *out_px = (((sum as u32) * RECIP_Q16[count]) >> 16) as u8;
     }
-
-    // Handle last pixel
-    out[width - 1] = mid[width - 1];
 }
 
 /// Fixed-width const generic variant of deterministic row filter.

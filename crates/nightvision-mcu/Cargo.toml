@@ -20,9 +20,15 @@ exclude = [
 ]
 
 [lib]
-crate-type = ["lib", "staticlib", "cdylib"]
+crate-type = ["lib"]
+
+[features]
+default = ["std"]
+std = ["dep:nightvision-core", "dep:image"]
 
 [dependencies]
-nightvision-core = { path = "../nightvision-core", version = "0.1.0" }
-image = { version = "0.25", default-features = false, features = ["png"] }
+nightvision-core = { path = "../nightvision-core", version = "0.1.0", optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+libm = "0.2"
+
 

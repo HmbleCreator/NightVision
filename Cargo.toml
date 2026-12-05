@@ -6,6 +6,7 @@ members = [
     "crates/nightvision-gui",
     "crates/nightvision-mcu",
 ]
+exclude = ["firmware/esp32s3-hil"]
 
 [workspace.package]
 version = "0.1.0"
