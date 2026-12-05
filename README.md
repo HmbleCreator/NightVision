@@ -19,9 +19,10 @@ A physics-grounded, zero-allocation computational Image Signal Processor (ISP) a
    - Sustains **360.5 to 438.7 FPS** ($2.28\text{ ms}$ to $2.77\text{ ms}$) on 600×400 low-light frames.
 
 2. **`nightvision-mcu` (Embedded Fixed-Point Streaming Engine)**:
-   - Zero-allocation 3-line circular sliding buffer (`LineBuffer3`), consuming **1.8 KB to 2.3 KB SRAM** across typical sensor resolutions.
-   - `#![no_std]` streaming pipeline utilizing single-cycle bit-shifted arithmetic (`>> 2`, `>> 3`) and precomputed 8-bit Flash tables.
-   - Sustains **166.0 to 232.9 FPS** ($4.29\text{ ms}$ to $6.02\text{ ms}$) on 600×400 low-light frames with zero runtime heap allocations.
+   - Zero-heap **1.9 KB 3-line circular buffer (`LineBuffer3<640>` = 1,928 B; 7.2–8.1 KB complete streaming processor state**, zero heap).
+   - `#![no_std]` streaming engine utilizing division-free fixed-point arithmetic (`RECIP_Q16`, `RECIP_Q24_TABLE`, bit-shifts `>> 2`, `>> 3`) and precomputed 8-bit Flash tables.
+   - **Real 240 MHz ESP32-S3 Silicon (single-core)**: **49.5 FPS** (`160×120` QQVGA Rust `P45`/`P43`), **19.6 FPS** (`320×240` QVGA pure C99 DMA+P45), and **3.96 FPS** (`600×400` streaming, `252.5 ms` in `P45`/`P43`; `3.13 FPS` / `319.1 ms` in `FullColor`).
+   - **Host x86 CPU (`nightvision-mcu` fixed-point reference)**: **166.0 to 232.9 FPS** ($4.29\text{ ms}$ to $6.02\text{ ms}$) on `600×400` low-light frames.
 
 3. **C99/C++17 Firmware API & Tables (`include/nightvision.h`, `include/nightvision_tables.h`)**:
    - Zero-SRAM Flash lookup tables (**3.50 KB Flash / `.rodata`**, 0 bytes SRAM) for STM32H7, ESP32-S3, RP2040, and RISC-V targets.
@@ -50,6 +51,10 @@ NightVision/
 │   ├── nightvision-mcu/               # #![no_std] fixed-point 3-line streaming engine
 │   ├── nightvision-cli/               # CLI batch processor, benchmark harness, and header exporter
 │   └── nightvision-gui/               # Real-time native desktop viewer (egui / eframe)
+├── firmware/
+│   └── esp32s3-hil/                   # Bare-metal ESP32-S3 (#![no_std] Rust + C99) HIL firmware
+└── python/scripts/
+    └── esp32s3_hil.py                 # USB-UART real-image parity & cycle benchmark runner
 ```
 
 ---
@@ -142,9 +147,9 @@ uv run scripts/benchmark_curves.py
 
 ### 1. Extreme Low-Light Benchmark Suite (6 Scenes from LOL Dataset)
 
-Evaluated across real-world photon-starved captures (`600x400` native resolution) comparing the multi-threaded Desktop FPU engine (`nightvision-core`) against the embedded fixed-point streaming engine (`nightvision-mcu`):
+Evaluated across real-world photon-starved captures (`600x400` native resolution) comparing the multi-threaded Desktop FPU engine (`nightvision-core`) against the **Host x86 CPU (`nightvision-mcu` fixed-point reference)** *(see Section 4 below for live 240 MHz ESP32-S3 silicon measurements)*:
 
-| Scene ID | Raw Luma (Mean) | Raw Range | Desktop FPU (FPS / ms) | MCU Stream (FPS / ms) | Desktop Lap. Var | MCU Lap. Var | PSNR (dB) | SSIM | AEC Regime |
+| Scene ID | Raw Luma (Mean) | Raw Range | Desktop FPU (FPS / ms) | MCU Ref (Host x86 FPS / ms) | Desktop Lap. Var | MCU Lap. Var | Parity PSNR (dB) (MCU vs. Desktop) | Parity SSIM | AEC Regime |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `10.png` | 14.1 | 0..36 | **375.1 FPS (2.67 ms)** | **226.2 FPS (4.42 ms)** | 1765.7 | **1817.7** | **33.21 dB** | **0.9894** | `LowLight` (+2.8 EV) |
 | `100.png` | 9.1 | 0..60 | **438.7 FPS (2.28 ms)** | **218.0 FPS (4.59 ms)** | 2672.5 | **2505.7** | **31.42 dB** | **0.9878** | `LowLight` (+3.5 EV) |
@@ -169,9 +174,9 @@ Each panorama displays 5 synchronized panels from left to right:
 
 ### 2. High-Exposure & Mixed-Illumination Suite (5 Scenes)
 
-Evaluated across extreme photodiode well saturation ($255\text{ ADU}$), localized glare flare, daylight window blowout, and real-world screen capture:
+Evaluated across extreme photodiode well saturation ($255\text{ ADU}$), localized glare flare, daylight window blowout, and real-world screen capture (`nightvision-core` vs **Host x86 CPU `nightvision-mcu` reference**):
 
-| Image File | Optical Regime | Native Resolution | Raw Luma [Range] | Desktop FPU (FPS / ms) | MCU Stream (FPS / ms) | Desk / MCU Lap. Var | PSNR / SSIM | AEC Regime & Rec. EV |
+| Image File | Optical Regime | Native Resolution | Raw Luma [Range] | Desktop FPU (FPS / ms) | MCU Ref (Host x86 FPS / ms) | Desk / MCU Lap. Var | Parity PSNR / SSIM (MCU vs. Desktop) | AEC Regime & Rec. EV |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `High10.jpeg` | 100% Saturation Ceiling | 960×1280 | 255.0 [255..255] | **41.5 FPS (24.1 ms)** | **34.1 FPS (29.3 ms)** | 0.0 / 0.0 | **100.0 dB / 1.0000** | `FullSaturation` (-7.0 EV) |
 | `Room_Window_Overexposed.jpg` | Severe Window Flare & Washout | 768×1024 | 251.2 [181..255] | **65.0 FPS (15.4 ms)** | **49.2 FPS (20.3 ms)** | 987.6 / 1008.7 | **33.53 dB / 0.9959** | `FullSaturation` (-6.7 EV) |
@@ -202,7 +207,7 @@ Following empirical benchmarking across physical, spatial, and generative highli
 
 | Approach Tested | Visual Outcome on Blown Portrait & Window | Real-Time / Production Fit | Verdict |
 | :--- | :--- | :--- | :--- |
-| **Stage 1 Physical ISP** (`isp.rs` + `mcu_pipeline.rs`: glare floor inversion + 55/45 power LUT) | Deep crisp blacks, intact vibrant cyan doorframe ($B-R = 216.2\text{ ADU}$), clean warm midtones, zero moats/stripes, clean window dehaze | $< 2.0\text{ ms}$ Desktop / $\sim 17\text{--}21\text{ ms}$ MCU ($48\text{--}60\text{ FPS}$), $0.059\text{ ADU}$ parity, 28/28 tests green | **SHIP (Primary Production Engine)** |
+| **Stage 1 Physical ISP** (`isp.rs` + `mcu_pipeline.rs`: glare floor inversion + 55/45 power LUT) | Deep crisp blacks, intact vibrant cyan doorframe ($B-R = 216.2\text{ ADU}$), clean warm midtones, zero moats/stripes, clean window dehaze | $< 2.0\text{ ms}$ Desktop / $\sim 17\text{--}21\text{ ms}$ Host MCU Ref, $0.059\text{ ADU}$ parity, 29/29 host tests green | **SHIP (Primary Production Engine)** |
 | **Hardware AEC Telemetry** (`fast_aec_probe` + `AecSensorCommand`) | Prevents highlights from hitting $255\text{ ADU}$ on frame $N+1$ (converges in 3–4 frames with target headroom $\ge 12\text{ ADU}$) | $0.47\text{--}0.59\text{ ms}$ at stride 8, zero runtime allocations, embedded-ready | **SHIP (Live Real-Time Streams)** |
 | **Spatial Chroma Heuristics** (1-Jet, PatchMatch, Push-Pull Chroma, Scanline EMA) | Metallic craters, grey bleached moats, cyan doorframe wiped to concrete grey ($0.38\times$ bleed), or horizontal scanline stripes across face | Inconsistent across diverse scenes, breaks generality | **DROPPED** |
 | **SD 1.5 + LCM-LoRA Inpainting** (OpenVINO Iris Xe GPU) | Recovered facial structure in tight crops, but full-frame latent downsampling ($64 \times 85$) melted tooth edges and created glowing face cutout seams and fake wall shelves | $23\text{--}49\text{ s}$ latency, $\sim 4\text{ GB}$ weights, heavy dependencies | **DROPPED** |
@@ -210,6 +215,47 @@ Following empirical benchmarking across physical, spatial, and generative highli
 
 #### Key Takeaway on 0.0-Bit Information Recovery
 When a photodiode is triple-clipped at $255\text{ ADU}$ in linear capture ($0.0\text{ bits}$ of residual gradient information), the true physical solution in real-time camera systems is **closed-loop Hardware AEC** (backing down sensor integration time or analog gain within 3–4 frames) rather than generative hallucination. Stage 1 restores all unclipped and glare-veiled scene energy with $100\%$ mathematical monotonicity and zero artifacts, while AEC eliminates subsequent blowout at the sensor hardware interface.
+
+---
+
+### 4. Real MCU Hardware Verification — ESP32-S3 Silicon (240 MHz)
+
+Verified on physical **ESP32-S3** silicon (`QFN56` rev `v0.2`, Dual-Core Xtensa LX7 @ **240 MHz**, `16 MB` Quad Flash, `8 MB` PSRAM) via [firmware/esp32s3-hil](firmware/esp32s3-hil/README.md) and [python/scripts/esp32s3_hil.py](python/scripts/esp32s3_hil.py).
+
+- **Single-Core Headroom & HIL Scope**: All silicon FPS measurements below are strictly **single-core** on Core 0, leaving **Core 1** free for flight control, telemetry/comms, or parallel row dispatch. **Suite 2B** validates on-chip streaming compute over **UART HIL (`921.6k` baud)** prior to direct **DVP/CSI camera sensor DMA hookup**.
+- **Flashed Binary Size (`espflash`)**: **134,608 bytes** (`131.5 KiB`, **0.82%** of `16 MB` Flash), including `esp-hal 1.2.3`, `#![no_std]` `nightvision-mcu`, `libm`, and compiled C99 objects (`xtensa-esp32s3-elf-gcc 15.2.0 -std=c99 -O3`).
+- **Core Streaming Memory (`size_of` on target)**: **1.9 KB 3-line circular buffer** (`LineBuffer3<320>` = **968 B**, `LineBuffer3<640>` = **1,928 B**), `DmaPingPongBuffer<640>` = **1,281 B**, and **7.2–8.1 KB complete streaming processor state** (`McuStreamingRowProcessor<640>` = **7,352 B**, `McuStreamingRowProcessor<768>` = **8,248 B**, zero heap).
+
+#### Suite 1 & Suite 3: Standalone `#![no_std]` Rust & C99 Hardware Benchmarks (`240 MHz`, Single-Core `CCOUNT`)
+
+| Execution Path | Checks | Resolution | Cycles / Row | Latency / Frame | FPS (Single-Core) | Notes |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Rust `#![no_std]`** (`FullColor`) | 5/5 | 160×120 (QQVGA) | 51,392 | 25.70 ms | **38.9 FPS** | Division-free Q24 chroma scaling |
+| **Rust `#![no_std]`** (`P45` / `P43`) | 5/5 | 160×120 (QQVGA) | 40,334 | 20.17 ms | **49.5 FPS** | `RECIP_Q16` 3×3 spatial denoise |
+| **Rust `#![no_std]`** (`P45` / `P43`) | 5/5 | 320×240 (QVGA) | 80,738 | 80.74 ms | **12.3 FPS** | `252.3 cyc/px`, 0 heap alloc |
+| **Rust `#![no_std]`** (`P45` / `P43`) | 5/5 | 640×480 (VGA) | 161,539 | 323.08 ms | **3.0 FPS** | 7.2 KB static row state |
+| **Pure C99** (`-std=c99 -O3` DMA+P45) | 6/6 | 320×240 (QVGA) | 50,856 | 50.86 ms | **19.6 FPS** | `include/nightvision_tables.h` (`3,584 B`) |
+| **Pure C99** (`-std=c99 -O3` DMA+P45) | 6/6 | 640×480 (VGA) | 99,750 | 199.50 ms | **5.0 FPS** | Single-cycle `1.25x` USM + LUT |
+| **C99 ↔ Rust FFI** (`nightvision_process_line_luma`) | 6/6 | 320×240 (QVGA) | 66,046 | 66.05 ms | **15.1 FPS** | **0 byte mismatch** vs C99 reference |
+
+#### Suite 2: USB-UART Real-Image Hardware-in-the-Loop (`COM3` @ `921,600` baud)
+
+- **Autonomous On-Chip `160×120` Frame Execution (`AEC` + `LUT` Build + 120 Rows in Silicon DRAM)**:
+  - `114.png` crop (`LowLight`, `P45_White`, `mean = 3.18 ADU`): AEC `180,555 cyc`, LUT `250,148 cyc`, ISP `4,857,882 cyc` → **`22.06 ms` (`45.3 FPS`)**.
+  - `High_Overexposed_Toys.png` crop (`FullSaturation`, `FullColor`, `mean = 226.70 ADU`): AEC `172,341 cyc`, LUT `670,782 cyc`, ISP `6,438,677 cyc` → **`30.34 ms` (`33.0 FPS`)** — a **6.1× hardware speedup** over per-pixel `powf()` (`184.6 ms` / `5.4 FPS`) via fixed-point Q15/Q16 LUTs.
+- **Zero-Framebuffer Streaming Parity at Full `600×400` Native Resolution (`8,248 B` Static State, UART HIL prior to DVP/CSI DMA)**:
+
+| Real Scene (`600×400`) | Tactical Mode | ESP32-S3 Compute Time | Single-Core FPS | Total `CCOUNT` Cycles | Parity vs Host `nightvision-mcu` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `10.png` (Plush Toys, Low-Light) | `FullColor` | **319.08 ms** | **3.13 FPS** | 76,578,441 | **MAE = 0.000000 ADU** (MaxDiff = 0) |
+| `114.png` (Metal Container, Ultra-Dark) | `P45_White` | **252.49 ms** | **3.96 FPS** | 60,598,588 | **MAE = 0.000000 ADU** (MaxDiff = 0) |
+| `121.png` (Starlight Fridge, Ultra-Dark) | `P43_Green` | **252.52 ms** | **3.96 FPS** | 60,604,794 | **MAE = 0.000000 ADU** (MaxDiff = 0) |
+| `High_Overexposed_Toys.png` (Spotlight) | `FullColor` | **337.30 ms** | **2.96 FPS** | 80,953,008 | **MAE = 0.000000 ADU** (MaxDiff = 0) |
+
+##### LOL Dataset Benchmark — Live ESP32-S3 HIL (`240 MHz`, `MAE = 0.0000 ADU`)
+![ESP32-S3 HIL P45 White Phosphor Comparison](assets/benchmarks/esp32s3_hil_114_p45_white.png)
+![ESP32-S3 HIL P43 Green Phosphor Comparison](assets/benchmarks/esp32s3_hil_121_p43_green.png)
+![ESP32-S3 HIL Full-Color Comparison](assets/benchmarks/esp32s3_hil_10_fullcolor.png)
 
 ---
 
